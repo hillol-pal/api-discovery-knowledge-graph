@@ -1,0 +1,299 @@
+{
+  "info": {
+    "_postman_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+    "name": "API Discovery - Semantic Search",
+    "description": "Postman collection for the API Discovery Knowledge Graph semantic search endpoint.\n\n**Endpoint:** `POST /api/discover/semantic`\n\nConverts a natural-language question into a Cypher query, executes it against the Neo4j knowledge graph, and returns structured results plus an LLM-generated answer.\n\n**Prerequisites:**\n- Backend running on `http://localhost:8080`\n- Neo4j running with ingested API specs\n- `OPENAI_API_KEY` configured for the backend",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Semantic Search",
+      "item": [
+        {
+          "name": "Search - Find user-related endpoints",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"Which APIs have endpoints for creating or managing users?\",\n  \"topK\": 5,\n  \"includeGraphData\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/discover/semantic",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "discover",
+                "semantic"
+              ]
+            },
+            "description": "Example natural-language query to discover user-management endpoints across ingested APIs."
+          },
+          "response": [
+            {
+              "name": "200 OK - Sample response",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"query\": \"Which APIs have endpoints for creating or managing users?\",\n  \"topK\": 5,\n  \"includeGraphData\": true\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/discover/semantic",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "discover",
+                    "semantic"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"naturalLanguageAnswer\": \"The user-service API exposes POST /users for creating users and GET /users/{id} for retrieving user details.\",\n  \"results\": [\n    {\n      \"apiName\": \"user-service\",\n      \"apiVersion\": \"1.0.0\",\n      \"method\": \"POST\",\n      \"path\": \"/users\",\n      \"summary\": \"Create user\",\n      \"description\": \"Creates a new user account\",\n      \"similarityScore\": 0.0,\n      \"parameters\": null\n    }\n  ],\n  \"totalResults\": 1,\n  \"processingTimeMs\": 1240\n}"
+            }
+          ]
+        },
+        {
+          "name": "Search - Find POST endpoints",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"List all POST endpoints across all APIs\",\n  \"topK\": 10,\n  \"includeGraphData\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/discover/semantic",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "discover",
+                "semantic"
+              ]
+            },
+            "description": "Query all write/create endpoints by HTTP method."
+          },
+          "response": []
+        },
+        {
+          "name": "Search - Find endpoints by path pattern",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"Which endpoints have paths containing /orders?\",\n  \"topK\": 5,\n  \"includeGraphData\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/discover/semantic",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "discover",
+                "semantic"
+              ]
+            },
+            "description": "Path-based discovery across the knowledge graph."
+          },
+          "response": []
+        },
+        {
+          "name": "Search - Minimal request (query only)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"What APIs are available in the knowledge graph?\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/discover/semantic",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "discover",
+                "semantic"
+              ]
+            },
+            "description": "Minimal payload — only `query` is required. `topK` defaults to 5 and `includeGraphData` defaults to true."
+          },
+          "response": []
+        },
+        {
+          "name": "Search - Validation error (empty query)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"\",\n  \"topK\": 5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/discover/semantic",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "discover",
+                "semantic"
+              ]
+            },
+            "description": "Expects HTTP 400 — `query` must not be blank (`@NotBlank` validation)."
+          },
+          "response": [
+            {
+              "name": "400 Bad Request - Empty query",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"query\": \"\",\n  \"topK\": 5\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/discover/semantic",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "discover",
+                    "semantic"
+                  ]
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"timestamp\": \"2026-06-18T12:00:00.000+00:00\",\n  \"status\": 400,\n  \"error\": \"Bad Request\",\n  \"message\": \"Validation failed\",\n  \"errors\": [\n    {\n      \"field\": \"query\",\n      \"message\": \"Query cannot be empty\"\n    }\n  ]\n}"
+            }
+          ]
+        }
+      ],
+      "description": "Natural-language semantic search over the ingested API knowledge graph."
+    }
+  ]
+}
