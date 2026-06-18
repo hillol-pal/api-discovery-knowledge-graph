@@ -10,15 +10,13 @@ import io.swagger.v3.oas.models.Operation;
 import io.swagger.v3.oas.models.PathItem;
 import io.swagger.v3.parser.OpenAPIV3Parser;
 import io.swagger.v3.parser.core.models.SwaggerParseResult;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.embedding.EmbeddingModel;
-import org.springframework.stereotype.Service;
-import org.springframework.util.StringUtils;
-import org.springframework.web.multipart.MultipartFile;
-
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Optional;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+import org.springframework.web.multipart.MultipartFile;
 
 @Service
 @Slf4j
@@ -26,12 +24,16 @@ public class ApiIngestionService {
 
     private final ApiServiceRepository repository;
     private final EmbeddingService embeddingService;
+    private final ApiVectorIndexService vectorIndexService;
     private final OpenAPIV3Parser openAPIV3Parser;
 
-    public ApiIngestionService(ApiServiceRepository repository, EmbeddingService embeddingService,
+    public ApiIngestionService(ApiServiceRepository repository,
+                               EmbeddingService embeddingService,
+                               ApiVectorIndexService vectorIndexService,
                                OpenAPIV3Parser openAPIV3Parser) {
         this.repository = repository;
         this.embeddingService = embeddingService;
+        this.vectorIndexService = vectorIndexService;
         this.openAPIV3Parser = openAPIV3Parser;
     }
 
@@ -87,9 +89,10 @@ public class ApiIngestionService {
             embeddingService.generateEmbeddingForApi(apiService);
             apiService.getEndpoints().forEach(embeddingService::generateEmbeddingForEndpoint);
 
-            repository.save(apiService);
+            APIService saved = repository.save(apiService);
+            vectorIndexService.indexApiService(saved);
 
-            return IngestionResult.success(apiName, apiService.getId());
+            return IngestionResult.success(apiName, saved.getId());
 
         } catch (Exception e) {
             log.error("API ingestion failed for: {}", apiName, e);

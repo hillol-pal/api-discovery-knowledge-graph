@@ -1,11 +1,10 @@
 package com.api.discovery.model;
 
 
-import lombok.Data;
-import org.springframework.data.neo4j.core.schema.*;
-
 import java.util.ArrayList;
 import java.util.List;
+import lombok.Data;
+import org.springframework.data.neo4j.core.schema.*;
 
 @Data
 @Node("Endpoint")
