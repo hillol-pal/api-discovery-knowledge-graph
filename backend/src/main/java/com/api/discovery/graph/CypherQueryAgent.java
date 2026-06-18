@@ -1,6 +1,8 @@
 package com.api.discovery.graph;
 
+import com.api.discovery.dto.TokenUsage;
 import com.api.discovery.service.ApiVectorIndexService;
+import com.api.discovery.service.LlmCallResult;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -33,10 +35,13 @@ public class CypherQueryAgent {
         GraphSchema schema = graphSchemaService.discoverSchema();
         String lastCypher = null;
         String lastError = null;
+        TokenUsage tokenUsage = TokenUsage.zero();
 
         for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
             try {
-                lastCypher = generateCypher(naturalLanguageQuery, schema, lastCypher, lastError, attempt);
+                LlmCallResult cypherGeneration = generateCypher(naturalLanguageQuery, schema, lastCypher, lastError, attempt);
+                tokenUsage = tokenUsage.add(cypherGeneration.tokenUsage());
+                lastCypher = cypherGeneration.content();
                 lastCypher = sanitizeCypher(lastCypher);
                 lastCypher = alignLabelsToSchema(lastCypher, schema);
 
@@ -61,14 +66,14 @@ public class CypherQueryAgent {
                     continue;
                 }
 
-                return new AgentResult(lastCypher, results, attempt, null, SearchStrategy.CYPHER);
+                return new AgentResult(lastCypher, results, attempt, null, SearchStrategy.CYPHER, tokenUsage);
             } catch (Exception e) {
                 lastError = e.getMessage();
                 log.warn("Agent attempt {} failed: {}", attempt, lastError);
             }
         }
 
-        return new AgentResult(lastCypher, List.of(), MAX_ATTEMPTS, lastError, SearchStrategy.CYPHER);
+        return new AgentResult(lastCypher, List.of(), MAX_ATTEMPTS, lastError, SearchStrategy.CYPHER, tokenUsage);
     }
 
     /**
@@ -89,14 +94,18 @@ public class CypherQueryAgent {
                 .all());
 
         if (!expanded.isEmpty()) {
-            return new AgentResult(expandCypher, expanded, 1, null, SearchStrategy.VECTOR_EXPAND);
+            return new AgentResult(expandCypher, expanded, 1, null, SearchStrategy.VECTOR_EXPAND, TokenUsage.zero());
         }
 
         String lastCypher = null;
         String lastError = "Vector expansion returned 0 rows";
+        TokenUsage tokenUsage = TokenUsage.zero();
         for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
             try {
-                lastCypher = generateCypherFromVectorHits(naturalLanguageQuery, schema, vectorHits, lastCypher, lastError, attempt);
+                LlmCallResult cypherGeneration = generateCypherFromVectorHits(
+                        naturalLanguageQuery, schema, vectorHits, lastCypher, lastError, attempt);
+                tokenUsage = tokenUsage.add(cypherGeneration.tokenUsage());
+                lastCypher = cypherGeneration.content();
                 lastCypher = sanitizeCypher(lastCypher);
                 lastCypher = alignLabelsToSchema(lastCypher, schema);
                 validateReadOnly(lastCypher);
@@ -104,7 +113,7 @@ public class CypherQueryAgent {
                 log.info("Vector-guided Cypher attempt {}:\n{}", attempt, lastCypher);
                 List<Map<String, Object>> results = new ArrayList<>(neo4jClient.query(lastCypher).fetch().all());
                 if (!results.isEmpty()) {
-                    return new AgentResult(lastCypher, results, attempt, null, SearchStrategy.VECTOR_CYPHER);
+                    return new AgentResult(lastCypher, results, attempt, null, SearchStrategy.VECTOR_CYPHER, tokenUsage);
                 }
                 lastError = "Vector-guided Cypher returned 0 rows";
             } catch (Exception e) {
@@ -113,7 +122,7 @@ public class CypherQueryAgent {
             }
         }
 
-        return new AgentResult(lastCypher, List.of(), MAX_ATTEMPTS, lastError, SearchStrategy.VECTOR_CYPHER);
+        return new AgentResult(lastCypher, List.of(), MAX_ATTEMPTS, lastError, SearchStrategy.VECTOR_CYPHER, tokenUsage);
     }
 
     private String buildVectorExpansionCypher(GraphSchema schema) {
@@ -159,12 +168,12 @@ public class CypherQueryAgent {
         return param;
     }
 
-    private String generateCypherFromVectorHits(String userQuery,
-                                                  GraphSchema schema,
-                                                  List<VectorSearchHit> vectorHits,
-                                                  String previousCypher,
-                                                  String previousError,
-                                                  int attempt) {
+    private LlmCallResult generateCypherFromVectorHits(String userQuery,
+                                                       GraphSchema schema,
+                                                       List<VectorSearchHit> vectorHits,
+                                                       String previousCypher,
+                                                       String previousError,
+                                                       int attempt) {
         String vectorContext = vectorHits.stream()
                 .map(hit -> "- score=%.3f type=%s api=%s %s %s | %s".formatted(
                         hit.getSimilarityScore(),
@@ -195,18 +204,18 @@ public class CypherQueryAgent {
             userPrompt.append("\nError:\n").append(previousError);
         }
 
-        return chatClient.prompt()
+        return LlmCallResult.from(chatClient.prompt()
                 .system(systemPrompt)
                 .user(userPrompt.toString())
                 .call()
-                .content();
+                .chatResponse());
     }
 
-    private String generateCypher(String userQuery,
-                                  GraphSchema schema,
-                                  String previousCypher,
-                                  String previousError,
-                                  int attempt) {
+    private LlmCallResult generateCypher(String userQuery,
+                                         GraphSchema schema,
+                                         String previousCypher,
+                                         String previousError,
+                                         int attempt) {
         String systemPrompt = """
                 You are a Neo4j Cypher agent for an API knowledge graph.
                 You must inspect the LIVE graph schema below and write an efficient read-only Cypher query.
@@ -243,11 +252,11 @@ public class CypherQueryAgent {
             userPrompt.append("Fix the query using ONLY labels and relationships from the schema above.");
         }
 
-        return chatClient.prompt()
+        return LlmCallResult.from(chatClient.prompt()
                 .system(systemPrompt)
                 .user(userPrompt.toString())
                 .call()
-                .content();
+                .chatResponse());
     }
 
     String sanitizeCypher(String rawCypher) {
@@ -294,8 +303,17 @@ public class CypherQueryAgent {
             List<Map<String, Object>> results,
             int attempts,
             String error,
-            SearchStrategy strategy
+            SearchStrategy strategy,
+            TokenUsage tokenUsage
     ) {
+        public AgentResult(String cypher,
+                           List<Map<String, Object>> results,
+                           int attempts,
+                           String error,
+                           SearchStrategy strategy) {
+            this(cypher, results, attempts, error, strategy, TokenUsage.zero());
+        }
+
         public boolean isSuccess() {
             return error == null;
         }

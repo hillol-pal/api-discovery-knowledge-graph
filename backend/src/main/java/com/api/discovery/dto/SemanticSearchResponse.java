@@ -16,4 +16,5 @@ public class SemanticSearchResponse {
   private List<SemanticSearchResult> results; // Structured results from graph
   private int totalResults;
   private long processingTimeMs;
+  private TokenUsage tokenUsage;
 }

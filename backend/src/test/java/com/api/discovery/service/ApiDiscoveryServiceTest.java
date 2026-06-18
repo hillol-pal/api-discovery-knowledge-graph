@@ -23,6 +23,11 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.metadata.ChatResponseMetadata;
+import org.springframework.ai.chat.metadata.DefaultUsage;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
 import org.springframework.web.client.RestClientException;
 
 @ExtendWith(MockitoExtension.class)
@@ -77,6 +82,9 @@ class ApiDiscoveryServiceTest {
         SemanticSearchResponse response = discoveryService.search(request);
 
         assertThat(response.getTotalResults()).isEqualTo(1);
+        assertThat(response.getTokenUsage().getPromptTokens()).isEqualTo(150);
+        assertThat(response.getTokenUsage().getCompletionTokens()).isEqualTo(35);
+        assertThat(response.getTokenUsage().getTotalTokens()).isEqualTo(185);
         assertThat(response.getResults()).containsExactly(
                 SemanticSearchResult.builder()
                         .apiName("user-service")
@@ -105,6 +113,7 @@ class ApiDiscoveryServiceTest {
         assertThat(response.getNaturalLanguageAnswer())
                 .contains("No matching APIs found")
                 .contains("Find payment webhooks");
+        assertThat(response.getTokenUsage()).isNotNull();
         verify(vectorIndexService).searchSimilar("Find payment webhooks", 5);
     }
 
@@ -127,6 +136,7 @@ class ApiDiscoveryServiceTest {
         assertThat(response.getTotalResults()).isZero();
         assertThat(response.getNaturalLanguageAnswer())
                 .contains("could not query the knowledge graph after multiple attempts");
+        assertThat(response.getTokenUsage()).isNotNull();
     }
 
     @Test
@@ -193,7 +203,7 @@ class ApiDiscoveryServiceTest {
         when(chatClient.prompt()).thenReturn(requestSpec);
         when(requestSpec.user(anyString())).thenReturn(requestSpec);
         when(requestSpec.call()).thenReturn(callResponseSpec);
-        when(callResponseSpec.content()).thenThrow(new RestClientException(
+        when(callResponseSpec.chatResponse()).thenThrow(new RestClientException(
                 "Error while extracting response",
                 new java.net.HttpRetryException("cannot retry due to server authentication, in streaming mode", 401)
         ));
@@ -206,6 +216,7 @@ class ApiDiscoveryServiceTest {
         assertThat(response.getNaturalLanguageAnswer())
                 .contains("OpenAI authentication failed")
                 .contains("OPENAI_API_KEY");
+        assertThat(response.getTokenUsage()).isNotNull();
     }
 
     @Test
@@ -236,6 +247,17 @@ class ApiDiscoveryServiceTest {
         when(chatClient.prompt()).thenReturn(requestSpec);
         when(requestSpec.user(anyString())).thenReturn(requestSpec);
         when(requestSpec.call()).thenReturn(callResponseSpec);
-        when(callResponseSpec.content()).thenReturn(answer);
+        when(callResponseSpec.chatResponse()).thenReturn(chatResponseWithUsage(answer, 150, 35));
+    }
+
+    private ChatResponse chatResponseWithUsage(String content, int promptTokens, int completionTokens) {
+        ChatResponseMetadata metadata = ChatResponseMetadata.builder()
+                .usage(new DefaultUsage(promptTokens, completionTokens))
+                .build();
+        Generation generation = new Generation(new AssistantMessage(content));
+        return ChatResponse.builder()
+                .generations(List.of(generation))
+                .metadata(metadata)
+                .build();
     }
 }

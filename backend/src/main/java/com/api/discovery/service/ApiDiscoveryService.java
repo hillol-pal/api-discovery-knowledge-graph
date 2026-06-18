@@ -3,6 +3,7 @@ package com.api.discovery.service;
 import com.api.discovery.dto.SemanticSearchRequest;
 import com.api.discovery.dto.SemanticSearchResponse;
 import com.api.discovery.dto.SemanticSearchResult;
+import com.api.discovery.dto.TokenUsage;
 import com.api.discovery.graph.CypherQueryAgent;
 import com.api.discovery.graph.VectorSearchHit;
 import com.api.discovery.repository.ApiServiceRepository;
@@ -26,42 +27,46 @@ public class ApiDiscoveryService {
 
     public SemanticSearchResponse search(SemanticSearchRequest request) {
         long start = System.currentTimeMillis();
+        TokenUsage tokenUsage = TokenUsage.zero();
 
         CypherQueryAgent.AgentResult agentResult;
         try {
             agentResult = resolveQuery(request);
+            tokenUsage = tokenUsage.add(agentResult.tokenUsage());
         } catch (Exception e) {
             log.error("Discovery query failed", e);
-            return buildLlmErrorResponse(request.getQuery(), e);
+            return buildLlmErrorResponse(request.getQuery(), e, tokenUsage, start);
         }
 
         if (!agentResult.isSuccess()) {
             log.error("Query agent exhausted retries. Strategy={}, error={}",
                     agentResult.strategy(), agentResult.error());
-            return buildErrorResponse(request.getQuery(), agentResult.error());
+            return buildErrorResponse(request.getQuery(), agentResult.error(), tokenUsage, start);
         }
 
         List<Map<String, Object>> graphResults = agentResult.results();
         if (graphResults.isEmpty()) {
-            return buildNoResultsResponse(request.getQuery());
+            return buildNoResultsResponse(request.getQuery(), tokenUsage, start);
         }
 
-        String naturalLanguageAnswer;
+        LlmCallResult answerResult;
         try {
-            naturalLanguageAnswer = generateNaturalLanguageFromGraphResults(
+            answerResult = generateNaturalLanguageFromGraphResults(
                     request.getQuery(), graphResults, agentResult);
+            tokenUsage = tokenUsage.add(answerResult.tokenUsage());
         } catch (Exception e) {
             log.error("LLM answer generation failed", e);
-            return buildLlmErrorResponse(request.getQuery(), e);
+            return buildLlmErrorResponse(request.getQuery(), e, tokenUsage, start);
         }
 
         List<SemanticSearchResult> results = mapGraphResultsToDto(graphResults);
 
         return SemanticSearchResponse.builder()
-                .naturalLanguageAnswer(naturalLanguageAnswer)
+                .naturalLanguageAnswer(answerResult.content())
                 .results(results)
                 .totalResults(results.size())
                 .processingTimeMs(System.currentTimeMillis() - start)
+                .tokenUsage(tokenUsage)
                 .build();
     }
 
@@ -86,9 +91,9 @@ public class ApiDiscoveryService {
         return cypherQueryAgent.queryWithVectorContext(request.getQuery(), vectorHits);
     }
 
-    private String generateNaturalLanguageFromGraphResults(String userQuery,
-                                                           List<Map<String, Object>> results,
-                                                           CypherQueryAgent.AgentResult agentResult) {
+    private LlmCallResult generateNaturalLanguageFromGraphResults(String userQuery,
+                                                                  List<Map<String, Object>> results,
+                                                                  CypherQueryAgent.AgentResult agentResult) {
         String context = results.stream()
                 .map(Map::toString)
                 .collect(Collectors.joining("\n"));
@@ -108,10 +113,10 @@ public class ApiDiscoveryService {
                 %s
                 """.formatted(userQuery, agentResult.strategy(), agentResult.cypher(), context);
 
-        return chatClient.prompt()
+        return LlmCallResult.from(chatClient.prompt()
                 .user(prompt)
                 .call()
-                .content();
+                .chatResponse());
     }
 
     private List<SemanticSearchResult> mapGraphResultsToDto(List<Map<String, Object>> results) {
@@ -133,29 +138,35 @@ public class ApiDiscoveryService {
         return value == null ? null : String.valueOf(value);
     }
 
-    private SemanticSearchResponse buildNoResultsResponse(String query) {
+    private SemanticSearchResponse buildNoResultsResponse(String query, TokenUsage tokenUsage, long start) {
         return SemanticSearchResponse.builder()
                 .naturalLanguageAnswer("No matching APIs found in the knowledge graph for: \"" + query + "\"")
                 .results(List.of())
                 .totalResults(0)
+                .processingTimeMs(System.currentTimeMillis() - start)
+                .tokenUsage(tokenUsage)
                 .build();
     }
 
-    private SemanticSearchResponse buildErrorResponse(String query, String error) {
+    private SemanticSearchResponse buildErrorResponse(String query, String error, TokenUsage tokenUsage, long start) {
         return SemanticSearchResponse.builder()
                 .naturalLanguageAnswer("Sorry, I could not query the knowledge graph after multiple attempts. "
                         + "The graph schema may have changed or the question needs to be rephrased.")
                 .results(List.of())
                 .totalResults(0)
+                .processingTimeMs(System.currentTimeMillis() - start)
+                .tokenUsage(tokenUsage)
                 .build();
     }
 
-    private SemanticSearchResponse buildLlmErrorResponse(String query, Exception e) {
+    private SemanticSearchResponse buildLlmErrorResponse(String query, Exception e, TokenUsage tokenUsage, long start) {
         String message = resolveLlmErrorMessage(e);
         return SemanticSearchResponse.builder()
                 .naturalLanguageAnswer(message)
                 .results(List.of())
                 .totalResults(0)
+                .processingTimeMs(System.currentTimeMillis() - start)
+                .tokenUsage(tokenUsage)
                 .build();
     }
 

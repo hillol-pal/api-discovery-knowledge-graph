@@ -14,6 +14,11 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.metadata.ChatResponseMetadata;
+import org.springframework.ai.chat.metadata.DefaultUsage;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
 import org.springframework.data.neo4j.core.Neo4jClient;
 
 @ExtendWith(MockitoExtension.class)
@@ -93,6 +98,9 @@ class CypherQueryAgentTest {
         assertThat(result.isSuccess()).isTrue();
         assertThat(result.attempts()).isEqualTo(2);
         assertThat(result.strategy()).isEqualTo(CypherQueryAgent.SearchStrategy.CYPHER);
+        assertThat(result.tokenUsage().getPromptTokens()).isEqualTo(200);
+        assertThat(result.tokenUsage().getCompletionTokens()).isEqualTo(40);
+        assertThat(result.tokenUsage().getTotalTokens()).isEqualTo(240);
     }
 
     @Test
@@ -179,6 +187,23 @@ class CypherQueryAgentTest {
         when(requestSpec.system(anyString())).thenReturn(requestSpec);
         when(requestSpec.user(anyString())).thenReturn(requestSpec);
         when(requestSpec.call()).thenReturn(callResponseSpec);
-        when(callResponseSpec.content()).thenReturn(responses[0], responses.length > 1 ? responses[1] : responses[0]);
+        ChatResponse first = chatResponseWithUsage(responses[0], 100, 20);
+        if (responses.length > 1) {
+            ChatResponse second = chatResponseWithUsage(responses[1], 100, 20);
+            when(callResponseSpec.chatResponse()).thenReturn(first, second);
+        } else {
+            when(callResponseSpec.chatResponse()).thenReturn(first);
+        }
+    }
+
+    private ChatResponse chatResponseWithUsage(String content, int promptTokens, int completionTokens) {
+        ChatResponseMetadata metadata = ChatResponseMetadata.builder()
+                .usage(new DefaultUsage(promptTokens, completionTokens))
+                .build();
+        Generation generation = new Generation(new AssistantMessage(content));
+        return ChatResponse.builder()
+                .generations(List.of(generation))
+                .metadata(metadata)
+                .build();
     }
 }
